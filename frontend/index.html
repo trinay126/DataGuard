@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DataGuard — Data Quality &amp; SLA Monitoring</title>
+  <meta name="description" content="DataGuard validates every upload, Live data API pull, and S3 trigger against Strict, Balanced, and Baseline checks, quarantines bad rows, and monitors freshness SLAs with a per-dataset workspace and AI copilot.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0f19'/%3E%3Cpath d='M16 5l9 4v6c0 5.5-3.8 9.6-9 12-5.2-2.4-9-6.5-9-12V9l9-4z' fill='none' stroke='%2338bdf8' stroke-width='2.2'/%3E%3Cpath d='M10 16h3l2-4 2.5 8 2-4H22' fill='none' stroke='%2334d399' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css?v=55">
+</head>
+<body>
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- ============================== AUTH ============================== -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-shell">
+      <section class="auth-hero" aria-label="About DataGuard">
+        <div class="brand brand-large">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="30" height="30" fill="none">
+              <path d="M16 4l10 4.5V15c0 6.2-4.2 10.9-10 13.5C10.2 25.9 6 21.2 6 15V8.5L16 4z" stroke="currentColor" stroke-width="2"/>
+              <path d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="brand-name">DataGuard</span>
+          <span class="brand-version">v2.0</span>
+        </div>
+
+        <p class="eyebrow">Data quality &amp; SLA monitoring</p>
+        <h1>Catch bad data <span class="grad-text">before</span> it reaches production.</h1>
+        <p class="auth-lede">
+          Add a dataset from a manual upload, a Live data API endpoint, or an S3 trigger.
+          Every ingestion runs Strict, Balanced, and Baseline checks in one pass, quarantines
+          failing rows, and tracks freshness SLAs.
+        </p>
+
+        <div class="auth-pillars">
+          <div class="pillar">
+            <span class="pillar-num">3</span>
+            <div>
+              <strong>Checks on every run</strong>
+              <span>Strict, Balanced, and Baseline results are evaluated together and stored with each run.</span>
+            </div>
+          </div>
+          <div class="pillar">
+            <span class="pillar-num">3</span>
+            <div>
+              <strong>Ways to bring data in</strong>
+              <span>Manual CSV/Parquet/JSON upload, Live data API pull, or token-authenticated S3 trigger.</span>
+            </div>
+          </div>
+          <div class="pillar">
+            <span class="pillar-num">∞</span>
+            <div>
+              <strong>Per-dataset workspace</strong>
+              <span>Monitor, history, quarantine inspector, scoped copilot, and rules &amp; settings for every dataset.</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="auth-footnote">Your workspace starts empty. Everything you see is computed from data you send.</p>
+      </section>
+
+      <section class="auth-card" aria-label="Sign in or create an account">
+        <div class="auth-card-top">
+          <span class="pill-dot"></span>
+          <span>Secure workspace</span>
+        </div>
+        <h2 id="authTitle">Sign in to DataGuard</h2>
+        <p class="muted" id="authSubtitle">Use your email and password to open your workspace.</p>
+
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="auth-tab active" role="tab" aria-selected="true" data-auth-mode="login" id="authTabLogin">Sign in</button>
+          <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-mode="register" id="authTabRegister">Create account</button>
+        </div>
+
+        <form id="authForm" novalidate>
+          <label class="field">
+            <span>Email</span>
+            <input id="authEmail" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input id="authPassword" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" maxlength="72" required>
+          </label>
+          <p id="authMsg" class="msg" role="alert"></p>
+          <button type="submit" id="authSubmit" class="btn primary btn-block">Sign in</button>
+        </form>
+
+        <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+        <button type="button" id="demoLoginBtn" class="btn demo-login-btn btn-block">
+          <span class="demo-login-tag">Demo</span>
+          <span id="demoLoginLabel">Try a demo workspace</span>
+        </button>
+        <p class="auth-demo-note">
+          One click. A fresh, isolated workspace that starts empty — no signup and no shared data.
+          Demo workspaces are temporary and cleaned up automatically.
+        </p>
+
+        <p class="auth-legal">JWT-protected API. Every dataset, run, alert, and quarantine row is isolated to your account.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============================== APP SHELL ============================== -->
+  <div id="app" class="app hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Workspace navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="#/overview" data-nav="overview" aria-label="DataGuard overview">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <path d="M16 4l10 4.5V15c0 6.2-4.2 10.9-10 13.5C10.2 25.9 6 21.2 6 15V8.5L16 4z" stroke="currentColor" stroke-width="2"/>
+              <path d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="brand-name">DataGuard</span>
+        </a>
+        <button type="button" id="sidebarClose" class="icon-btn sidebar-close" aria-label="Close navigation">✕</button>
+      </div>
+
+      <div class="side-section-head"><span>Workspace</span></div>
+      <nav class="side-nav" aria-label="Main views">
+        <button type="button" class="side-link" data-nav="overview">
+          <span class="side-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+          </span>
+          <span>Overview</span>
+        </button>
+        <button type="button" class="side-link" data-nav="history">
+          <span class="side-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+          </span>
+          <span>History</span>
+        </button>
+        <button type="button" class="side-link side-add" data-nav="new">
+          <span class="side-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          </span>
+          <span>Add dataset</span>
+        </button>
+      </nav>
+
+      <div class="side-section">
+        <div class="side-section-head">
+          <span>Datasets</span>
+          <span id="sideDatasetCount" class="count-pill">0</span>
+        </div>
+        <div id="sideDatasets" class="side-datasets"></div>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="user-box">
+          <span id="userAvatar" class="avatar" aria-hidden="true">U</span>
+          <span id="userEmail" class="user-email" title="Signed-in account"></span>
+          <span id="demoBadge" class="demo-badge hidden" title="Temporary demo workspace">Demo</span>
+        </div>
+        <div class="side-foot-actions">
+          <span class="live-indicator" id="liveIndicator" title="Auto-refreshes every second"><span class="live-dot"></span>Live</span>
+          <button type="button" id="signOutBtn" class="btn ghost small">Sign out</button>
+        </div>
+        <div class="cache-stat" id="cacheStat" title="Average cache hit latency and hit rate">Cache hit latency —</div>
+      </div>
+    </aside>
+
+    <div class="shell-main">
+      <header class="topbar">
+        <button type="button" id="menuBtn" class="icon-btn menu-btn" aria-label="Open navigation">☰</button>
+        <div class="topbar-title" id="topbarTitle">Overview</div>
+        <div class="topbar-actions">
+          <span id="liveClock" class="live-clock" title="Local time — dashboard refreshes every second">--:--:--</span>
+          <span id="topbarMeta" class="topbar-meta"></span>
+        </div>
+      </header>
+      <main id="main" class="main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- ============================== MODAL ============================== -->
+  <div id="modalRoot" class="modal-root hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-panel" role="document">
+      <div class="modal-head">
+        <h2 id="modalTitle"></h2>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close dialog">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=55" defer></script>
+</body>
+</html>
