@@ -1,0 +1,21 @@
+# DataGuard — pinned runtime + test dependencies (Python 3.11+)
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+sqlalchemy[asyncio]==2.0.54
+aiosqlite==0.22.1
+asyncpg==0.32.0
+redis==8.1.0
+polars==2.1.0
+pydantic-settings==2.15.0
+pydantic==2.13.5
+PyJWT==2.15.1
+cryptography==50.0.1
+passlib[bcrypt]==1.7.4
+# passlib 1.7.4 expects bcrypt.__about__ (removed in bcrypt 5); 4.0.1 is the
+# stable pair and keeps container logs free of passlib backend warnings.
+bcrypt==4.0.1
+python-multipart==0.0.32
+httpx==0.28.1
+pytest==9.1.1
+pytest-asyncio==1.4.1.post1
+ruff==0.17.4

@@ -1,0 +1,18 @@
+# Ruff configuration — pragmatic defaults for a FastAPI + SQLAlchemy app.
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PIE", "RUF"]
+ignore = [
+    "B008",    # FastAPI's Depends()/Query()/File() in defaults is the intended API.
+    "SIM115",  # NamedTemporaryFile(delete=False) is deliberate for streamed uploads.
+    "RUF001",  # Typographic punctuation inside user-facing strings is intentional.
+    "RUF002",
+    "RUF003",
+]
+
+[lint.per-file-ignores]
+# These modules intentionally import after setting env vars / sys.path.
+"tests/conftest.py" = ["E402"]
+"scripts/benchmark.py" = ["E402"]
