@@ -1,18 +1,36 @@
-# DataGuard — Data Quality & SLA Monitoring Engine
+<div align="center">
 
-DataGuard is a full-stack data reliability service. Every ingestion — a manual upload, a **Live data API** pull (CSV, Parquet, or JSON converted to CSV automatically), or an **S3 trigger** — is streamed to disk and validated with Polars against **all three checks (Strict, Balanced, Baseline)** in one pass. Failing rows are quarantined with exact reasons, live data tracking shows the latest pulled rows and trend, previous data can be replaced on each pull or aged out by retention settings, freshness SLAs are tracked by a stateful background heartbeat, and an **AI Copilot** explains failures through validated, user-scoped tools.
+# DataGuard
+
+### Data Quality & SLA Monitoring Engine
 
 ![License](https://img.shields.io/badge/license-MIT-blue) ![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.141-teal) ![Tests](https://img.shields.io/badge/tests-55%20passing-brightgreen)
 
-![DataGuard dataset dashboard with pulling stopped](docs/screenshots/dashboard-stopped.png)
+**Validate every ingestion. Quarantine what fails. Know your SLA — live.**
 
-**Highlights**
+<img src="docs/screenshots/dashboard-stopped.png" alt="DataGuard dataset dashboard with pulling stopped" width="920">
 
-- **Three-check validation in one pass** — Strict / Balanced / Baseline on every run, with the Balanced gate deciding overall status; invalid rows quarantined with exact failure reasons and one-click replay.
-- **Live streaming** — per-second pulls into a rolling Last-15-min window (payload-hash dedupe, automatic pruning), newest-10 live table, trend chart, and a Stop that truly stops *everything* (red “Data fetch stopped” tags, frozen/blurred chart).
-- **Three ingestion sources** — manual upload (CSV/Parquet/JSON), Live data API (JSON→CSV conversion included), and token-authenticated S3 trigger.
-- **AI Copilot + rule generator** — BYOK for OpenAI, Gemini, Claude, Groq, NVIDIA, and DeepSeek; keys Fernet-encrypted per user, masked in every response, one save powers every dataset chat and the generator.
-- **Hardened by default** — JWT auth, isolated demo workspaces, sliding-window rate limiting, idempotent ingest replay, permanent child-first dataset purge, cache hit/latency telemetry on `/health`.
+</div>
+
+DataGuard is a full-stack data reliability service. Every ingestion — a manual upload, a **Live data API** pull (CSV, Parquet, or JSON converted to CSV automatically), or an **S3 trigger** — is streamed to disk and validated with Polars against **all three checks (Strict, Balanced, Baseline)** in one pass. Failing rows are quarantined with exact reasons, live data tracking shows the latest pulled rows and trend, previous data can be replaced on each pull or aged out by retention settings, freshness SLAs are tracked by a stateful background heartbeat, and an **AI Copilot** explains failures through validated, user-scoped tools.
+
+| Capability | Highlights |
+|---|---|
+| **Validation** | Strict / Balanced / Baseline checks in one Polars pass; the Balanced gate decides overall status; invalid rows quarantined with exact failure reasons and one-click replay |
+| **Live streaming** | Per-second pulls into a rolling Last-15-min window (payload-hash dedupe, automatic pruning), newest-10 live table and trend chart; Stop turns tags red (“Data fetch stopped”) and freezes the chart |
+| **Ingestion sources** | Manual upload (CSV / Parquet / JSON), Live data API (lossless JSON→CSV conversion included), and token-authenticated S3 trigger |
+| **AI Copilot** | BYOK for OpenAI, Gemini, Claude, Groq, NVIDIA, and DeepSeek — Fernet-encrypted per user, masked in every response, one save powers every dataset chat and the rule generator |
+| **Platform hardening** | JWT auth, isolated demo workspaces, sliding-window rate limiting, idempotent ingest replay, permanent child-first dataset purge, cache hit/latency telemetry on `/health` |
+
+> **Try it:** run `./start.sh`, open <http://localhost:8000>, and click **Try a demo workspace** — a fresh, empty, isolated workspace, no sign-up needed.
+
+### Screenshots
+
+| Live tracking, frozen on stop | Copilot with a connected model |
+|---|---|
+| <img src="docs/screenshots/chart-frozen.png" width="100%"> | <img src="docs/screenshots/copilot.png" width="100%"> |
+| **S3 trigger panel** | **Sidebar dataset menu (Rename / Delete)** |
+| <img src="docs/screenshots/s3-trigger.png" width="100%"> | <img src="docs/screenshots/sidebar-menu.png" width="100%"> |
 
 - **Backend:** FastAPI, SQLAlchemy 2 async, Polars, Pydantic v2, optional Redis, SQLite by default.
 - **Frontend:** vanilla HTML5 / CSS3 / ES6 (no build step), dark theme, relative `/api/v1` base.
@@ -23,6 +41,7 @@ DataGuard is a full-stack data reliability service. Every ingestion — a manual
 
 ## Contents
 
+- [Architecture](#architecture)
 - [Quick start](#quick-start)
 - [How validation works](#how-validation-works)
 - [Data sources](#data-sources)
@@ -37,6 +56,37 @@ DataGuard is a full-stack data reliability service. Every ingestion — a manual
 - [Tests and benchmark](#tests-and-benchmark)
 - [Design notes](#design-notes)
 - [License](#license)
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        U[Manual upload<br/>CSV · Parquet · JSON]
+        A[Live data API<br/>per-second streaming]
+        S[S3 trigger<br/>token-authenticated]
+    end
+    U --> ING[Ingestion<br/>streamed to temp file]
+    A --> ING
+    S --> ING
+    ING --> VAL[Polars validation<br/>Strict · Balanced · Baseline]
+    VAL --> RUN[Run + snapshot<br/>+ column profile]
+    VAL --> Q[Quarantine rows]
+    RUN --> SLA[SLA heartbeat<br/>alerts + retention]
+    SCH[Live scheduler<br/>rolling 15-min window] -.->|changed payloads| VAL
+    A -.-> SCH
+    CP[Copilot chat<br/>per-dataset, AI-only] -->|read-only tools| RUN
+    CP --> Q
+    CP -.->|BYOK / env key| LLM[OpenAI · Gemini · Claude<br/>Groq · NVIDIA · DeepSeek]
+    UI[Dashboard SPA<br/>1s auto-refresh] -->|REST / JSON| API[FastAPI]
+    API --> ING
+```
+
+- **Stateless API + shared state when scaled:** all durable state lives in the database and the cache layer (in-memory locally, Redis when `REDIS_URL` is set), so workers can be added horizontally; the per-second scheduler and SLA heartbeat run in the app lifespan.
+- **One validation pass, three verdicts:** every run stores Strict, Balanced, and Baseline outcomes side by side; Balanced decides the headline status.
+- **Streaming writes are pruned continuously:** stream points carry their run, so window expiry deletes points, runs, snapshots, and quarantine together — history always matches the visible window.
 
 ---
 
