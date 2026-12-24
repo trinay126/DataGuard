@@ -697,6 +697,55 @@ function renderUserBox() {
 
 let openDatasetMenuEl = null;
 let openThemePickerEl = null;
+let openChartMetricMenuEl = null;
+
+function closeChartMetricMenu(restoreFocus = false) {
+  if (!openChartMetricMenuEl) return;
+  const picker = openChartMetricMenuEl;
+  openChartMetricMenuEl = null;
+  picker.classList.remove("open");
+  const menu = picker.querySelector("[data-chart-metric-menu]");
+  if (menu) menu.hidden = true;
+  const toggle = picker.querySelector("[data-chart-metric-toggle]");
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus && toggle.isConnected) toggle.focus({ preventScroll: true });
+  }
+}
+
+function openChartMetricMenu(picker, focusOption = false) {
+  if (!picker) return;
+  if (openChartMetricMenuEl === picker) {
+    if (focusOption) {
+      const active = picker.querySelector('[data-chart-metric-option][aria-checked="true"]') || picker.querySelector("[data-chart-metric-option]");
+      if (active) active.focus({ preventScroll: true });
+    }
+    return;
+  }
+  closeChartMetricMenu();
+  closeThemePicker();
+  closeDatasetMenu();
+  const menu = picker.querySelector("[data-chart-metric-menu]");
+  const toggle = picker.querySelector("[data-chart-metric-toggle]");
+  if (!menu || !toggle) return;
+  picker.classList.add("open");
+  menu.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  openChartMetricMenuEl = picker;
+  if (focusOption) {
+    const active = menu.querySelector('[data-chart-metric-option][aria-checked="true"]') || menu.querySelector("[data-chart-metric-option]");
+    if (active) active.focus({ preventScroll: true });
+  }
+}
+
+function chartMetricMenuOpen() {
+  if (!openChartMetricMenuEl) return false;
+  if (!openChartMetricMenuEl.isConnected) {
+    openChartMetricMenuEl = null;
+    return false;
+  }
+  return true;
+}
 
 function closeThemePicker(restoreFocus = false) {
   if (!openThemePickerEl) return;
@@ -1091,8 +1140,8 @@ async function pollStream() {
       // while the metric dropdown is focused or hovered destroys the select
       // and closes its native menu mid-interaction, so defer the swap.
       const active = document.activeElement;
-      const metricBusy = Boolean(active && active.matches && active.matches(".chart-metric-select"));
-      const chartControlsHovered = Boolean(document.querySelector("#livePanel .live-chart-head:hover, #livePanel .chart-metric-select:hover"));
+      const metricBusy = chartMetricMenuOpen() || Boolean(active && active.closest && active.closest("[data-chart-metric-picker]"));
+      const chartControlsHovered = Boolean(document.querySelector("#livePanel .live-chart-head:hover, #livePanel [data-chart-metric-picker]:hover"));
       if (!metricBusy && !chartControlsHovered) {
         state._liveFp = fingerprint;
         state.live = liveData;
@@ -1150,8 +1199,10 @@ let userScrollSeq = 0;
 
 async function autoRefresh() {
   if (document.hidden || state.modalOpen || !state.token || state.busy || state.pickingFile || state._refreshing) return;
+  if (chartMetricMenuOpen()) return;
   const active = document.activeElement;
-  if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
+  if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)
+    || (active.closest && active.closest("[data-chart-metric-picker]")))) return;
   if (state.view === "new") return;
   if (openDatasetMenuEl) return;
   if (document.querySelector("button:hover, a:hover, select:hover, input:hover, textarea:hover")) return;
@@ -2662,6 +2713,7 @@ function renderDatasetView() {
 }
 
 function renderDatasetViewInner() {
+  closeChartMetricMenu();
   const detail = state.detail;
   const main = $("#main");
   if (!detail) {
@@ -2953,8 +3005,18 @@ function sparklineHTML(series, label = "sampled trend", times = null, metricColu
         <text class="chart-axis-label" x="${w - padR}" y="${h - 6}" text-anchor="end">${hasTimes ? escapeHtml(fmtClockTime(times[times.length - 1])) : "latest"}</text>`;
   window.__chartData = window.__chartData || {};
   window.__chartData[gradientId] = { column: series.column, values, times: hasTimes ? times : null, ys, padL, padR, w, h };
-  const metricSelect = Array.isArray(metricColumns) && metricColumns.length > 1
-    ? `<select class="chart-metric-select" onchange="chartMetricChange(this)" aria-label="Chart metric">${metricColumns.map((m) => `<option value="${escapeHtml(m)}"${m === series.column ? " selected" : ""}>${escapeHtml(m)}</option>`).join("")}</select>`
+  const metricPicker = Array.isArray(metricColumns) && metricColumns.length > 1
+    ? `<div class="chart-metric-picker" data-chart-metric-picker>
+        <button type="button" class="chart-metric-btn" data-chart-metric-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="${gradientId}Menu" aria-label="Chart metric: ${escapeHtml(series.column)} — change metric" title="Change chart metric">
+          <span class="chart-metric-kicker">Metric</span>
+          <span class="chart-metric-value">${escapeHtml(series.column)}</span>
+          <svg class="chart-metric-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="chart-metric-menu" id="${gradientId}Menu" role="menu" aria-label="Chart metric" data-chart-metric-menu hidden>
+          <div class="chart-metric-menu-head" role="presentation">Plot metric</div>
+          ${metricColumns.map((m) => `<button type="button" class="chart-metric-option" role="menuitemradio" aria-checked="${m === series.column ? "true" : "false"}" data-chart-metric-option="${escapeHtml(m)}"><span class="chart-metric-option-name">${escapeHtml(m)}</span><span class="chart-metric-check" aria-hidden="true">✓</span></button>`).join("")}
+        </div>
+      </div>`
     : "";
   const hoverIdx = Number.isInteger(state._chartHoverIdx) && state._chartHoverIdx >= 0 && state._chartHoverIdx < values.length
     ? state._chartHoverIdx
@@ -2971,7 +3033,7 @@ function sparklineHTML(series, label = "sampled trend", times = null, metricColu
           <span class="detail-label">${escapeHtml(series.column)} · ${escapeHtml(label)}</span>
           <span class="chart-kind">Visual representation of data movement</span>
         </div>
-        ${metricSelect}
+        ${metricPicker}
         <span class="live-chart-stats">
           <span>min ${escapeHtml(fmtChartNumber(min))}</span>
           <span>max ${escapeHtml(fmtChartNumber(max))}</span>
@@ -3058,19 +3120,19 @@ function chartHoverEnd(zone) {
   if (tip) tip.hidden = true;
 }
 
-function chartMetricChange(selectEl) {
-  state.chartColumn = selectEl.value;
+function chartMetricChange(column) {
+  if (!column) return;
+  closeChartMetricMenu();
+  state.chartColumn = column;
+  state._chartHoverIdx = null;
   const wrap = document.querySelector("#liveChartWrap");
   if (!wrap || !state._chartRows) return;
-  const hadFocus = document.activeElement === selectEl;
-  const series = numericSeriesFor(state._chartRows, selectEl.value)
+  const series = numericSeriesFor(state._chartRows, column)
     || numericSeries(state._chartRows, state._chartColumns);
   const metricColumns = (state._chartColumns || []).filter((c) => numericSeriesFor(state._chartRows, c));
   wrap.innerHTML = sparklineHTML(series, state._chartLabel || "sampled trend", state._chartTimes, metricColumns);
-  if (hadFocus) {
-    const nextSelect = wrap.querySelector(".chart-metric-select");
-    if (nextSelect) nextSelect.focus({ preventScroll: true });
-  }
+  const nextToggle = wrap.querySelector("[data-chart-metric-toggle]");
+  if (nextToggle) nextToggle.focus({ preventScroll: true });
 }
 
 function liveChartHTML(detail, snapshot) {
@@ -5025,6 +5087,23 @@ function handleDocumentClick(event) {
   if (openThemePickerEl && !target.closest("[data-theme-picker]")) {
     closeThemePicker();
   }
+  if (chartMetricMenuOpen() && !target.closest("[data-chart-metric-picker]")) {
+    closeChartMetricMenu();
+  }
+
+  const chartMetricToggle = target.closest("[data-chart-metric-toggle]");
+  if (chartMetricToggle) {
+    const picker = chartMetricToggle.closest("[data-chart-metric-picker]");
+    if (openChartMetricMenuEl === picker) closeChartMetricMenu();
+    else openChartMetricMenu(picker);
+    return;
+  }
+
+  const chartMetricOption = target.closest("[data-chart-metric-option]");
+  if (chartMetricOption) {
+    chartMetricChange(chartMetricOption.dataset.chartMetricOption);
+    return;
+  }
 
   const themeToggle = target.closest("[data-theme-toggle]");
   if (themeToggle) {
@@ -5410,7 +5489,8 @@ function handleDocumentSubmit(event) {
 
 function handleDocumentKeydown(event) {
   if (event.key === "Escape") {
-    if (openThemePickerEl) closeThemePicker(true);
+    if (openChartMetricMenuEl) closeChartMetricMenu(true);
+    else if (openThemePickerEl) closeThemePicker(true);
     else if (openDatasetMenuEl) closeDatasetMenu();
     else if (state.modalOpen) closeModal();
     else if (state.sidebarOpen) closeSidebar();
@@ -5418,6 +5498,27 @@ function handleDocumentKeydown(event) {
   }
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  const chartMetricToggle = target.closest("[data-chart-metric-toggle]");
+  if (chartMetricToggle && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    event.preventDefault();
+    openChartMetricMenu(chartMetricToggle.closest("[data-chart-metric-picker]"), true);
+    return;
+  }
+  const chartMetricOption = target.closest("[data-chart-metric-option]");
+  if (chartMetricOption && openChartMetricMenuEl) {
+    const options = Array.from(openChartMetricMenuEl.querySelectorAll("[data-chart-metric-option]"));
+    const index = options.indexOf(chartMetricOption);
+    let next = -1;
+    if (event.key === "ArrowDown") next = (index + 1) % options.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + options.length) % options.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      options[next].focus({ preventScroll: true });
+      return;
+    }
+  }
   if (target.matches("[data-theme-toggle]") && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
     event.preventDefault();
     openThemePicker(target.closest("[data-theme-picker]"), true);
@@ -5485,17 +5586,22 @@ function bindEvents() {
   window.addEventListener("storage", (event) => {
     if (event.key === THEME_KEY) applyTheme(normalizeTheme(event.newValue));
   });
-  window.addEventListener("scroll", () => closeDatasetMenu(), { capture: true });
+  window.addEventListener("scroll", () => { closeDatasetMenu(); }, { capture: true });
   // Real user scroll gestures (see userScrollSeq / autoRefresh).
   window.addEventListener("wheel", () => { userScrollSeq += 1; }, { passive: true });
   window.addEventListener("touchmove", () => { userScrollSeq += 1; }, { passive: true });
-  window.addEventListener("resize", () => { closeDatasetMenu(); closeThemePicker(); });
+  window.addEventListener("resize", () => { closeDatasetMenu(); closeThemePicker(); closeChartMetricMenu(); });
 
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("input", handleDocumentInput);
   document.addEventListener("change", handleDocumentChange);
   document.addEventListener("submit", handleDocumentSubmit);
   document.addEventListener("keydown", handleDocumentKeydown);
+  document.addEventListener("focusin", (event) => {
+    if (!chartMetricMenuOpen()) return;
+    const target = event.target;
+    if (!(target instanceof Node) || !openChartMetricMenuEl.contains(target)) closeChartMetricMenu();
+  });
   window.addEventListener("hashchange", handleRoute);
 
   document.addEventListener("dragover", (event) => {
