@@ -1087,13 +1087,21 @@ async function pollStream() {
   if (liveData && liveData.dataset_id === id) {
     const fingerprint = JSON.stringify(liveData);
     if (fingerprint !== state._liveFp) {
-      state._liveFp = fingerprint;
-      state.live = liveData;
-      const holder = document.createElement("div");
-      holder.innerHTML = liveTrackingHTML(state.detail);
-      const freshPanel = holder.firstElementChild;
-      const oldPanel = $("#livePanel");
-      if (oldPanel && freshPanel) oldPanel.replaceWith(freshPanel);
+      // Streaming updates can arrive every second. Swapping the whole panel
+      // while the metric dropdown is focused or hovered destroys the select
+      // and closes its native menu mid-interaction, so defer the swap.
+      const active = document.activeElement;
+      const metricBusy = Boolean(active && active.matches && active.matches(".chart-metric-select"));
+      const chartControlsHovered = Boolean(document.querySelector("#livePanel .live-chart-head:hover, #livePanel .chart-metric-select:hover"));
+      if (!metricBusy && !chartControlsHovered) {
+        state._liveFp = fingerprint;
+        state.live = liveData;
+        const holder = document.createElement("div");
+        holder.innerHTML = liveTrackingHTML(state.detail);
+        const freshPanel = holder.firstElementChild;
+        const oldPanel = $("#livePanel");
+        if (oldPanel && freshPanel) oldPanel.replaceWith(freshPanel);
+      }
     }
   }
   if (fresh && fresh.id === id) {
@@ -2959,7 +2967,10 @@ function sparklineHTML(series, label = "sampled trend", times = null, metricColu
   return `
     <div class="live-chart">
       <div class="live-chart-head">
-        <span class="detail-label">${escapeHtml(series.column)} · ${escapeHtml(label)}</span>
+        <div class="live-chart-title">
+          <span class="detail-label">${escapeHtml(series.column)} · ${escapeHtml(label)}</span>
+          <span class="chart-kind">Visual representation of data movement</span>
+        </div>
         ${metricSelect}
         <span class="live-chart-stats">
           <span>min ${escapeHtml(fmtChartNumber(min))}</span>
@@ -2968,7 +2979,7 @@ function sparklineHTML(series, label = "sampled trend", times = null, metricColu
           <strong>latest ${escapeHtml(fmtChartNumber(latest))}</strong>
         </span>
       </div>
-      <svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Trend for ${escapeHtml(series.column)}">
+      <svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Data movement chart — trend for ${escapeHtml(series.column)}">
         <defs>
           <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" class="chart-grad-start"/>
@@ -3051,10 +3062,15 @@ function chartMetricChange(selectEl) {
   state.chartColumn = selectEl.value;
   const wrap = document.querySelector("#liveChartWrap");
   if (!wrap || !state._chartRows) return;
+  const hadFocus = document.activeElement === selectEl;
   const series = numericSeriesFor(state._chartRows, selectEl.value)
     || numericSeries(state._chartRows, state._chartColumns);
   const metricColumns = (state._chartColumns || []).filter((c) => numericSeriesFor(state._chartRows, c));
   wrap.innerHTML = sparklineHTML(series, state._chartLabel || "sampled trend", state._chartTimes, metricColumns);
+  if (hadFocus) {
+    const nextSelect = wrap.querySelector(".chart-metric-select");
+    if (nextSelect) nextSelect.focus({ preventScroll: true });
+  }
 }
 
 function liveChartHTML(detail, snapshot) {
@@ -3091,7 +3107,7 @@ function liveTrackingHTML(detail) {
     : `<span class="live-pill"><span class="live-dot"></span>Live · refreshes every 1s</span>`;
   let body = "";
   if (!snapshot) {
-    body = `<div class="empty-inline tall">No data tracked yet. Click <strong>Start pull</strong> to fetch the endpoint — the latest rows, trend chart, and pull history will appear here.</div>`;
+    body = `<div class="empty-inline tall">No data tracked yet. Click <strong>Start pull</strong> to fetch the endpoint — the latest rows, data movement chart, and pull history will appear here.</div>`;
   } else {
     const columns = snapshot.columns || [];
     const rows = snapshot.rows || [];
@@ -3150,7 +3166,7 @@ function liveTrackingHTML(detail) {
       <div class="card-head">
         <div>
           <h2>Live data tracking</h2>
-          <p class="card-sub">Latest pulled rows, trend of the first numeric column over the live stream window (Last 15 min), recent pulls, and retention. JSON responses are converted to CSV automatically before validation. For the continuous second-by-second feed, see Live streaming below.</p>
+          <p class="card-sub">The chart is a <strong>visual representation of data movement</strong>: it plots the selected numeric column across the live stream window (Last 15 min, or sampled rows from the latest pull until stream points accumulate). Latest pulled rows, recent pulls, and retention are shown alongside. JSON responses are converted to CSV automatically before validation. For the continuous second-by-second feed, see Live streaming below.</p>
         </div>
         ${livePill}
       </div>

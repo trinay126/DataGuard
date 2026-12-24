@@ -2069,11 +2069,13 @@ input.sla-input { width: 92px; flex-shrink: 0; text-align: center; padding: 7px 
   font-weight: 650;
 }
 .live-chart-box { position: relative; }
-.live-chart-box.stopped #liveChartWrap {
+/* Freeze only the plot; keep the metric dropdown and header interactive. */
+.live-chart-box.stopped .sparkline {
   filter: blur(2.5px) saturate(0.55);
   opacity: 0.72;
   pointer-events: none;
 }
+.live-chart-box.stopped .chart-tooltip { display: none; }
 .live-chart-box.stopped::after {
   content: "Frozen — data fetch stopped";
   position: absolute;
@@ -2132,6 +2134,8 @@ input.sla-input { width: 92px; flex-shrink: 0; text-align: center; padding: 7px 
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+.live-chart-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chart-kind { color: var(--muted); font-size: 10.5px; line-height: 1.35; }
 .live-chart-stats {
   display: inline-flex;
   align-items: center;
