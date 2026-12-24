@@ -53,6 +53,12 @@ class FrontendStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
+        # Baseline hardening for the public demo. No Content-Security-Policy:
+        # app.js uses a few inline event handlers, and a strict policy would
+        # break them — revisit if those are ever removed.
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return response
 
 

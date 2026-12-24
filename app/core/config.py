@@ -71,8 +71,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = 100
     max_quarantine_rows: int = 10_000
 
-    # One-click demo login: each click creates a fresh, isolated workspace
-    # that starts empty. Disable for private deployments.
+    # One-click demo login: a stable per-device (or per-IP) identity maps to
+    # one workspace that persists until its TTL expires. Disable for private
+    # deployments.
     demo_login_enabled: bool = True
     demo_login_ttl_hours: int = 24
     demo_login_max_per_hour: int = 10

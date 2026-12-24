@@ -35,4 +35,10 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# --proxy-headers: behind a trusted reverse proxy/load balancer, uvicorn
+# honours X-Forwarded-For so per-IP rate limiting (demo login) sees real
+# clients instead of the proxy. Only safe when the proxy is the sole ingress
+# (enforce at the network/security-group layer). Single worker is intentional:
+# the SLA heartbeat and live-pull scheduler run in-process, so do not scale
+# replicas/workers yet.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]

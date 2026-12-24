@@ -7,6 +7,72 @@
 const API_BASE = "/api/v1";
 const TOKEN_KEY = "dataguard.token";
 const USER_KEY = "dataguard.user";
+const SYSTEM_ID_KEY = "dataguard.systemId";
+const THEME_KEY = "dataguard.theme";
+const DEFAULT_THEME = "midnight";
+const THEMES = {
+  midnight: { label: "Midnight", color: "#070b14" },
+  daylight: { label: "Daylight", color: "#f3f6fb" },
+  ember: { label: "Ember", color: "#130e0b" },
+};
+
+// Persistent per-device identity for demo workspaces: generated once and
+// kept in localStorage (survives sign-out), so the same browser returns to
+// the same saved demo workspace. The server hashes it — it never sees a
+// raw device identifier tied to a real account.
+function systemId() {
+  try {
+    let id = localStorage.getItem(SYSTEM_ID_KEY);
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) || `sys-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(SYSTEM_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+function normalizeTheme(value) {
+  return Object.prototype.hasOwnProperty.call(THEMES, value) ? value : DEFAULT_THEME;
+}
+
+function applyTheme(name, persist = false) {
+  const theme = normalizeTheme(name);
+  const config = THEMES[theme];
+  document.documentElement.setAttribute("data-theme", theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", config.color);
+  $$("[data-theme-picker]").forEach((picker) => {
+    const label = picker.querySelector("[data-theme-label]");
+    if (label) label.textContent = config.label;
+    const toggle = picker.querySelector("[data-theme-toggle]");
+    if (toggle) toggle.setAttribute("aria-label", `Color theme: ${config.label}`);
+    picker.querySelectorAll("[data-theme-set]").forEach((option) => {
+      option.setAttribute("aria-checked", option.dataset.themeSet === theme ? "true" : "false");
+    });
+  });
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Theme still applies for this session when storage is unavailable.
+    }
+  }
+  return theme;
+}
+
+function initTheme() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(THEME_KEY);
+  } catch {
+    stored = null;
+  }
+  const initial = stored || document.documentElement.getAttribute("data-theme") || DEFAULT_THEME;
+  applyTheme(initial);
+}
+
 const DATASET_TABS = ["overview", "quality", "history", "inspector", "copilot", "settings"];
 const STATUS_OPTIONS = ["PASSED", "WARNED", "BLOCKED"];
 const FORMAT_OPTIONS = [
@@ -346,7 +412,11 @@ async function api(path, options = {}) {
 }
 
 /* ------------------------------------------------------------------- modal */
+let modalReturnFocusEl = null;
+
 function openModal(title, html) {
+  // Remember the opener so keyboard users land back where they started.
+  modalReturnFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = html;
   const root = $("#modalRoot");
@@ -364,6 +434,10 @@ function closeModal() {
   $("#modalBody").innerHTML = "";
   state.modalOpen = false;
   document.body.classList.remove("modal-open");
+  if (modalReturnFocusEl && document.contains(modalReturnFocusEl)) {
+    modalReturnFocusEl.focus({ preventScroll: true });
+  }
+  modalReturnFocusEl = null;
 }
 
 async function copyText(text) {
@@ -396,6 +470,7 @@ async function copyText(text) {
 
 /* -------------------------------------------------------------------- auth */
 function showAuthScreen() {
+  document.title = DEFAULT_TITLE;
   closeModal();
   closeSidebar();
   const main = $("#main");
@@ -491,6 +566,13 @@ function completeAuth(result, message) {
   localStorage.setItem(TOKEN_KEY, state.token);
   localStorage.setItem(USER_KEY, JSON.stringify(state.user));
   $("#authPassword").value = "";
+  $("#authPassword").type = "password";
+  const passwordToggle = $("#passwordToggle");
+  if (passwordToggle) {
+    passwordToggle.textContent = "Show";
+    passwordToggle.title = "Show password";
+    passwordToggle.setAttribute("aria-pressed", "false");
+  }
   $("#authForm").reset();
   resetWorkspaceState();
   enterApp();
@@ -556,10 +638,12 @@ async function handleDemoLogin() {
   button.disabled = true;
   label.textContent = "Creating demo workspace…";
   try {
-    const result = await api("/auth/demo", { method: "POST", auth: false, silent: true });
+    const result = await api("/auth/demo", {
+      method: "POST", body: { system_id: systemId() }, auth: false, silent: true,
+    });
     completeAuth(
       result,
-      "Demo workspace created. It starts empty — add a dataset to try the checks.",
+      "Demo workspace ready — datasets you add here are saved and waiting when you return on this device.",
     );
   } catch (err) {
     showToast(err.message, "error");
@@ -584,12 +668,22 @@ function closeSidebar() {
   state.sidebarOpen = false;
   $("#app").classList.remove("sidebar-open");
   $("#sidebarBackdrop").classList.remove("visible");
+  const menuBtn = $("#menuBtn");
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.setAttribute("aria-label", "Open navigation");
+  }
 }
 
 function openSidebar() {
   state.sidebarOpen = true;
   $("#app").classList.add("sidebar-open");
   $("#sidebarBackdrop").classList.add("visible");
+  const menuBtn = $("#menuBtn");
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "true");
+    menuBtn.setAttribute("aria-label", "Close navigation");
+  }
 }
 
 function renderUserBox() {
@@ -602,6 +696,45 @@ function renderUserBox() {
 }
 
 let openDatasetMenuEl = null;
+let openThemePickerEl = null;
+
+function closeThemePicker(restoreFocus = false) {
+  if (!openThemePickerEl) return;
+  const picker = openThemePickerEl;
+  openThemePickerEl = null;
+  picker.classList.remove("open");
+  const menu = picker.querySelector("[data-theme-menu]");
+  if (menu) menu.hidden = true;
+  const toggle = picker.querySelector("[data-theme-toggle]");
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus) toggle.focus();
+  }
+}
+
+function openThemePicker(picker, focusOption = false) {
+  if (!picker) return;
+  if (openThemePickerEl === picker) {
+    if (focusOption) {
+      const active = picker.querySelector('[data-theme-set][aria-checked="true"]') || picker.querySelector("[data-theme-set]");
+      if (active) active.focus();
+    }
+    return;
+  }
+  closeThemePicker();
+  closeDatasetMenu();
+  const menu = picker.querySelector("[data-theme-menu]");
+  const toggle = picker.querySelector("[data-theme-toggle]");
+  if (!menu || !toggle) return;
+  picker.classList.add("open");
+  menu.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  openThemePickerEl = picker;
+  if (focusOption) {
+    const active = menu.querySelector('[data-theme-set][aria-checked="true"]') || menu.querySelector("[data-theme-set]");
+    if (active) active.focus();
+  }
+}
 
 function closeDatasetMenu() {
   if (!openDatasetMenuEl) return;
@@ -692,11 +825,15 @@ async function loadSidebar() {
   }
 }
 
+const DEFAULT_TITLE = "DataGuard — Data Quality & SLA Monitoring";
+
 function setTopbar(title, meta = "") {
   const titleEl = $("#topbarTitle");
   if (titleEl) titleEl.textContent = title;
   const metaEl = $("#topbarMeta");
   if (metaEl) metaEl.innerHTML = meta;
+  // Keep the browser tab useful when several DataGuard tabs are open.
+  document.title = title ? `${title} · DataGuard` : DEFAULT_TITLE;
 }
 
 /* ------------------------------------------------------------------ router */
@@ -937,6 +1074,11 @@ async function pollStream() {
     api(`/datasets/${id}`, { silent: true }).catch(() => null),
   ]);
   if (!state.detail || state.detail.id !== id) return;
+  // An action (Start/Stop pull, upload, …) began while this poll was in
+  // flight: everything fetched here predates its commit, so applying it
+  // would resurrect the pre-click stream_enabled/detail. Drop the batch;
+  // the next 1s poll (busy clear again) refetches fresh state.
+  if (state.busy) return;
   if (data && data.dataset_id === id) {
     state.stream = data;
     const el = $("#streamPanelBody");
@@ -992,6 +1134,12 @@ async function pollStream() {
   }
 }
 
+// Bumped on every real user scroll gesture (wheel/touch). The auto-refresh
+// scroll restore compares it before/after refreshing: if the user scrolled
+// while the refresh was in flight, restoring the pre-refresh position would
+// yank them back — the every-second "scroll fights me" glitch.
+let userScrollSeq = 0;
+
 async function autoRefresh() {
   if (document.hidden || state.modalOpen || !state.token || state.busy || state.pickingFile || state._refreshing) return;
   const active = document.activeElement;
@@ -1005,14 +1153,17 @@ async function autoRefresh() {
   }
   state._refreshing = true;
   try {
-    // Every-second refresh must not yank the page back to the top.
+    // Every-second refresh must not yank the page back to the top — but if
+    // the user scrolled during the refresh, leave their new position alone.
     const scrollY = window.scrollY;
+    const scrollSeq = userScrollSeq;
     const view = state.view;
     const datasetId = state.datasetId;
     const datasetTab = state.datasetTab;
     await refreshCurrentView(true);
-    if (state.view === view && state.datasetId === datasetId && state.datasetTab === datasetTab) {
-      window.scrollTo(0, scrollY);
+    if (state.view === view && state.datasetId === datasetId && state.datasetTab === datasetTab
+      && userScrollSeq === scrollSeq) {
+      window.scrollTo({ top: scrollY, left: 0, behavior: "instant" });
     }
   } finally {
     state._refreshing = false;
@@ -2820,16 +2971,16 @@ function sparklineHTML(series, label = "sampled trend", times = null, metricColu
       <svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Trend for ${escapeHtml(series.column)}">
         <defs>
           <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="rgba(56,189,248,0.32)"/>
-            <stop offset="100%" stop-color="rgba(56,189,248,0)"/>
+            <stop offset="0%" class="chart-grad-start"/>
+            <stop offset="100%" class="chart-grad-end"/>
           </linearGradient>
         </defs>
         ${gridlines}
         <path d="${area}" fill="url(#${gradientId})"></path>
-        <path d="${line}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
-        <circle class="chart-latest-dot" cx="${lastPoint[0].toFixed(1)}" cy="${lastPoint[1].toFixed(1)}" r="3.6" fill="#34d399"></circle>
-        <line class="chart-crosshair" x1="${hoverX}" y1="${padT}" x2="${hoverX}" y2="${padT + plotH}" stroke="rgba(125,211,252,0.7)" stroke-width="1" style="${hoverIdx !== null ? "" : "display:none"}"></line>
-        <circle class="chart-hover-dot" cx="${hoverX}" cy="${hoverY}" r="4" fill="#7dd3fc" stroke="#0a101d" stroke-width="1.5" style="${hoverIdx !== null ? "" : "display:none"}"></circle>
+        <path d="${line}" class="chart-line" vector-effect="non-scaling-stroke"></path>
+        <circle class="chart-latest-dot" cx="${lastPoint[0].toFixed(1)}" cy="${lastPoint[1].toFixed(1)}" r="3.6"></circle>
+        <line class="chart-crosshair" x1="${hoverX}" y1="${padT}" x2="${hoverX}" y2="${padT + plotH}" style="${hoverIdx !== null ? "" : "display:none"}"></line>
+        <circle class="chart-hover-dot" cx="${hoverX}" cy="${hoverY}" r="4" style="${hoverIdx !== null ? "" : "display:none"}"></circle>
         <rect class="chart-hover-zone" data-chart-id="${gradientId}" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair" onmousemove="chartHover(event, this)" onmouseleave="chartHoverEnd(this)"></rect>
         ${xLabels}
       </svg>
@@ -4095,7 +4246,7 @@ async function pollInspector() {
   insp.total = page.total;
   const scrollY = window.scrollY;
   renderDatasetView();
-  window.scrollTo(0, scrollY);
+  window.scrollTo({ top: scrollY, left: 0, behavior: "instant" });
 }
 
 /* ----------------------------------------------------------- settings tab */
@@ -4544,7 +4695,7 @@ function chatPaneHTML(scope) {
         <span class="brand-mark chat-brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="20" height="20" fill="none">
             <path d="M16 4l10 4.5V15c0 6.2-4.2 10.9-10 13.5C10.2 25.9 6 21.2 6 15V8.5L16 4z" stroke="currentColor" stroke-width="2"/>
-            <path d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="brand-pulse" d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </span>
         <strong id="chatAiName">${escapeHtml(aiDisplayName() || "DataGuard AI")}</strong>
@@ -4854,6 +5005,24 @@ function handleDocumentClick(event) {
 
   if (openDatasetMenuEl && !target.closest(".dataset-menu, [data-dataset-menu]")) {
     closeDatasetMenu();
+  }
+  if (openThemePickerEl && !target.closest("[data-theme-picker]")) {
+    closeThemePicker();
+  }
+
+  const themeToggle = target.closest("[data-theme-toggle]");
+  if (themeToggle) {
+    const picker = themeToggle.closest("[data-theme-picker]");
+    if (openThemePickerEl === picker) closeThemePicker();
+    else openThemePicker(picker);
+    return;
+  }
+
+  const themeOption = target.closest("[data-theme-set]");
+  if (themeOption) {
+    applyTheme(themeOption.dataset.themeSet, true);
+    closeThemePicker(true);
+    return;
   }
 
   const closeEl = target.closest("[data-close-modal]");
@@ -5225,13 +5394,34 @@ function handleDocumentSubmit(event) {
 
 function handleDocumentKeydown(event) {
   if (event.key === "Escape") {
-    if (openDatasetMenuEl) closeDatasetMenu();
+    if (openThemePickerEl) closeThemePicker(true);
+    else if (openDatasetMenuEl) closeDatasetMenu();
     else if (state.modalOpen) closeModal();
     else if (state.sidebarOpen) closeSidebar();
     return;
   }
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  if (target.matches("[data-theme-toggle]") && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    event.preventDefault();
+    openThemePicker(target.closest("[data-theme-picker]"), true);
+    return;
+  }
+  const themeOption = target.closest("[data-theme-set]");
+  if (themeOption && openThemePickerEl) {
+    const options = Array.from(openThemePickerEl.querySelectorAll("[data-theme-set]"));
+    const index = options.indexOf(themeOption);
+    let next = -1;
+    if (event.key === "ArrowDown") next = (index + 1) % options.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + options.length) % options.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      options[next].focus();
+      return;
+    }
+  }
   if ((event.key === "Enter" || event.key === " ") && target.matches("#dropzone, #s3Dropzone")) {
     if (event.target !== target) return;
     event.preventDefault();
@@ -5251,12 +5441,39 @@ function bindEvents() {
   });
   $("#authForm").addEventListener("submit", handleAuthSubmit);
   $("#demoLoginBtn").addEventListener("click", handleDemoLogin);
-  $("#menuBtn").addEventListener("click", openSidebar);
+  $("#menuBtn").addEventListener("click", () => (state.sidebarOpen ? closeSidebar() : openSidebar()));
+  const passwordToggle = $("#passwordToggle");
+  if (passwordToggle) {
+    passwordToggle.addEventListener("click", () => {
+      const input = $("#authPassword");
+      if (!input) return;
+      const showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      passwordToggle.textContent = showing ? "Show" : "Hide";
+      passwordToggle.title = showing ? "Show password" : "Hide password";
+      passwordToggle.setAttribute("aria-pressed", String(!showing));
+      input.focus();
+    });
+  }
   $("#sidebarClose").addEventListener("click", closeSidebar);
   $("#sidebarBackdrop").addEventListener("click", closeSidebar);
   $("#signOutBtn").addEventListener("click", signOut);
+  $$("[data-theme-picker]").forEach((picker) => {
+    picker.addEventListener("focusout", (event) => {
+      if (openThemePickerEl !== picker) return;
+      const next = event.relatedTarget;
+      if (next instanceof Node && picker.contains(next)) return;
+      closeThemePicker();
+    });
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key === THEME_KEY) applyTheme(normalizeTheme(event.newValue));
+  });
   window.addEventListener("scroll", () => closeDatasetMenu(), { capture: true });
-  window.addEventListener("resize", closeDatasetMenu);
+  // Real user scroll gestures (see userScrollSeq / autoRefresh).
+  window.addEventListener("wheel", () => { userScrollSeq += 1; }, { passive: true });
+  window.addEventListener("touchmove", () => { userScrollSeq += 1; }, { passive: true });
+  window.addEventListener("resize", () => { closeDatasetMenu(); closeThemePicker(); });
 
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("input", handleDocumentInput);
@@ -5299,6 +5516,7 @@ function bindEvents() {
 }
 
 function boot() {
+  initTheme();
   setAuthMode("login");
   bindEvents();
   if (state.token && state.user) {

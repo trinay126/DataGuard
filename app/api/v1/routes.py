@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     HTTPException,
@@ -56,6 +57,7 @@ from app.schemas.contracts import (
     DatasetOut,
     DatasetRegister,
     DatasetUpdate,
+    DemoLoginIn,
     IngestResult,
     LiveSnapshotOut,
     LiveStreamOut,
@@ -81,6 +83,8 @@ from app.services.ai_agent import (
 )
 from app.services.demo import (
     create_demo_user,
+    demo_email_for_identity,
+    get_demo_user,
     is_demo_email,
     purge_expired_demo_users,
 )
@@ -95,7 +99,7 @@ from app.services.ingestion import (
     scope_idempotency_key,
     sla_cache_key,
 )
-from app.services.live_scheduler import stream_config
+from app.services.live_scheduler import stream_config, wake_live_scheduler
 from app.services.llm_providers import (
     PROVIDER_REGISTRY,
     LLMConfig,
@@ -407,18 +411,37 @@ async def demo_login(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
+    payload: DemoLoginIn | None = Body(default=None),
 ) -> TokenResponse:
-    """Create an isolated, empty demo workspace and return a JWT.
+    """Return the caller's demo workspace JWT, creating it on first use.
 
-    Every click gets a fresh user, so visitors never share datasets, runs,
-    alerts, or Copilot context. No demo data is seeded; the workspace starts
-    empty. Old demo users are purged opportunistically on each new login.
+    Identity is the browser's persistent ``system_id`` when sent, otherwise
+    the client IP; either way it is hashed into a deterministic demo email,
+    so a returning visitor lands back in their saved workspace (datasets,
+    runs, BYOK settings intact) instead of a fresh empty one. The per-IP
+    rate limit applies only to *creating* new workspaces — returning costs
+    nothing. Old demo users are purged opportunistically on each login, so
+    an identity whose workspace expired simply starts empty again.
     """
     settings = _settings(request)
     if not settings.demo_login_enabled:
         raise HTTPException(status_code=404, detail="demo login is disabled")
 
+    await purge_expired_demo_users(db, settings.demo_login_ttl_hours)
+
     client_host = request.client.host if request.client else "unknown"
+    system_id = (payload.system_id or "").strip() if payload else ""
+    identity = system_id or f"ip:{client_host}"
+    email = demo_email_for_identity(identity)
+
+    response.headers["X-Demo-Workspace"] = "true"
+    response.headers["X-Demo-TTL-Hours"] = str(settings.demo_login_ttl_hours)
+
+    existing = await get_demo_user(db, email)
+    if existing is not None:
+        response.headers["X-RateLimit-Remaining"] = str(settings.demo_login_max_per_hour)
+        return await _token_for(existing)
+
     allowed, remaining, retry_after = await _cache(request).check_rate_limit(
         f"ratelimit:demo:{client_host}",
         settings.demo_login_max_per_hour,
@@ -430,13 +453,9 @@ async def demo_login(
             detail="too many demo workspaces created from this address; try again later",
             headers={"Retry-After": str(retry_after)},
         )
-
     response.headers["X-RateLimit-Remaining"] = str(remaining)
-    response.headers["X-Demo-Workspace"] = "true"
-    response.headers["X-Demo-TTL-Hours"] = str(settings.demo_login_ttl_hours)
 
-    await purge_expired_demo_users(db, settings.demo_login_ttl_hours)
-    user = await create_demo_user(db)
+    user = await create_demo_user(db, email=email)
     return await _token_for(user)
 
 
@@ -471,6 +490,10 @@ async def register_dataset(
         ) from None
     await db.refresh(dataset)
     await _cache(request).delete(sla_cache_key(user.id))
+    if payload.source_type == SourceType.API:
+        # A streaming dataset created while the scheduler is in its idle
+        # sleep must start pulling now, not at the next tick.
+        wake_live_scheduler(dataset.id)
     return _dataset_out(dataset)
 
 
@@ -738,6 +761,10 @@ async def update_dataset(
         ) from None
     await db.refresh(dataset)
     await _cache(request).delete(sla_cache_key(user.id))
+    if payload.source_config is not None:
+        # Start/Stop pull (and any source-config edit) must take effect in
+        # the scheduler immediately — wake it and drop failure backoff.
+        wake_live_scheduler(dataset.id)
     latest = (await latest_run_info(db, [dataset.id])).get(dataset.id)
     return _dataset_out(dataset, latest)
 

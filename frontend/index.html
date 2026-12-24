@@ -1,14 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DataGuard — Data Quality &amp; SLA Monitoring</title>
   <meta name="description" content="DataGuard validates every upload, Live data API pull, and S3 trigger against Strict, Balanced, and Baseline checks, quarantines bad rows, and monitors freshness SLAs with a per-dataset workspace and AI copilot.">
+  <meta name="theme-color" content="#070b14">
+  <script>
+    // Apply the saved theme before first paint so there is no light/dark flash.
+    (function () {
+      try {
+        var t = localStorage.getItem("dataguard.theme");
+        if (t !== "midnight" && t !== "daylight" && t !== "ember") t = "midnight";
+        document.documentElement.setAttribute("data-theme", t);
+        var colors = { midnight: "#070b14", daylight: "#f3f6fb", ember: "#130e0b" };
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", colors[t]);
+      } catch (e) {}
+    })();
+  </script>
+  <!-- Social/link previews. og:image is absolute (GitHub raw) because scrapers
+       need a fully-qualified URL; after deploying on your domain you can host
+       the screenshot there and point og:image at it. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DataGuard">
+  <meta property="og:title" content="DataGuard — Data Quality &amp; SLA Monitoring">
+  <meta property="og:description" content="Validate every ingestion with Strict / Balanced / Baseline checks, quarantine bad rows, and track freshness SLAs live. Try the one-click demo workspace.">
+  <meta property="og:image" content="https://github.com/trinay126/DataGuard/raw/main/docs/screenshots/dashboard-stopped.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DataGuard — Data Quality &amp; SLA Monitoring">
+  <meta name="twitter:description" content="Validate every ingestion, quarantine what fails, and know your SLA — live.">
+  <meta name="twitter:image" content="https://github.com/trinay126/DataGuard/raw/main/docs/screenshots/dashboard-stopped.png">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0f19'/%3E%3Cpath d='M16 5l9 4v6c0 5.5-3.8 9.6-9 12-5.2-2.4-9-6.5-9-12V9l9-4z' fill='none' stroke='%2338bdf8' stroke-width='2.2'/%3E%3Cpath d='M10 16h3l2-4 2.5 8 2-4H22' fill='none' stroke='%2334d399' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css?v=55">
+  <link rel="stylesheet" href="/styles.css?v=59">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <noscript>
+    <div class="noscript-box" role="alert">
+      <strong>DataGuard needs JavaScript enabled.</strong>
+      The dashboard is a single-page app with no build step — turn on JavaScript
+      (or use the <a href="/docs">API docs</a>) to continue.
+    </div>
+  </noscript>
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 
   <!-- ============================== AUTH ============================== -->
@@ -19,7 +53,7 @@
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="30" height="30" fill="none">
               <path d="M16 4l10 4.5V15c0 6.2-4.2 10.9-10 13.5C10.2 25.9 6 21.2 6 15V8.5L16 4z" stroke="currentColor" stroke-width="2"/>
-              <path d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path class="brand-pulse" d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
           <span class="brand-name">DataGuard</span>
@@ -62,9 +96,36 @@
       </section>
 
       <section class="auth-card" aria-label="Sign in or create an account">
-        <div class="auth-card-top">
-          <span class="pill-dot"></span>
-          <span>Secure workspace</span>
+        <div class="auth-card-top-row">
+          <div class="auth-card-top">
+            <span class="pill-dot"></span>
+            <span>Secure workspace</span>
+          </div>
+          <div class="theme-picker" data-theme-picker>
+            <button type="button" class="theme-picker-btn" data-theme-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="authThemeMenu" aria-label="Color theme: Midnight" title="Change color theme">
+              <span class="theme-swatch" aria-hidden="true"></span>
+              <span class="theme-picker-label" data-theme-label>Midnight</span>
+              <svg class="theme-picker-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="theme-menu" id="authThemeMenu" role="menu" aria-label="Color theme" data-theme-menu hidden>
+              <div class="theme-menu-head" role="presentation"><strong>Appearance</strong><span>Saved on this device</span></div>
+              <button type="button" class="theme-option" role="menuitemradio" aria-checked="true" data-theme-set="midnight">
+                <span class="theme-preview theme-preview-midnight" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="theme-option-text"><strong>Midnight</strong><small>Deep navy, cyan glow</small></span>
+                <span class="theme-check" aria-hidden="true">✓</span>
+              </button>
+              <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme-set="daylight">
+                <span class="theme-preview theme-preview-daylight" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="theme-option-text"><strong>Daylight</strong><small>Bright, high-contrast light</small></span>
+                <span class="theme-check" aria-hidden="true">✓</span>
+              </button>
+              <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme-set="ember">
+                <span class="theme-preview theme-preview-ember" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="theme-option-text"><strong>Ember</strong><small>Warm obsidian, amber glow</small></span>
+                <span class="theme-check" aria-hidden="true">✓</span>
+              </button>
+            </div>
+          </div>
         </div>
         <h2 id="authTitle">Sign in to DataGuard</h2>
         <p class="muted" id="authSubtitle">Use your email and password to open your workspace.</p>
@@ -81,7 +142,10 @@
           </label>
           <label class="field">
             <span>Password</span>
-            <input id="authPassword" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" maxlength="72" required>
+            <span class="password-field">
+              <input id="authPassword" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" maxlength="72" required>
+              <button type="button" id="passwordToggle" class="password-toggle" aria-pressed="false" aria-controls="authPassword" title="Show password">Show</button>
+            </span>
           </label>
           <p id="authMsg" class="msg" role="alert"></p>
           <button type="submit" id="authSubmit" class="btn primary btn-block">Sign in</button>
@@ -93,11 +157,16 @@
           <span id="demoLoginLabel">Try a demo workspace</span>
         </button>
         <p class="auth-demo-note">
-          One click. A fresh, isolated workspace that starts empty — no signup and no shared data.
-          Demo workspaces are temporary and cleaned up automatically.
+          One click, no signup. Your demo workspace is tied to this device — datasets you add
+          are saved and waiting when you return. Demo workspaces are temporary and cleaned up after 24h.
         </p>
 
         <p class="auth-legal">JWT-protected API. Every dataset, run, alert, and quarantine row is isolated to your account.</p>
+        <nav class="auth-links" aria-label="Project links">
+          <a href="/docs">API docs</a>
+          <a href="/health">Health check</a>
+          <a href="https://github.com/trinay126/DataGuard" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+        </nav>
       </section>
     </div>
   </div>
@@ -112,7 +181,7 @@
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
               <path d="M16 4l10 4.5V15c0 6.2-4.2 10.9-10 13.5C10.2 25.9 6 21.2 6 15V8.5L16 4z" stroke="currentColor" stroke-width="2"/>
-              <path d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path class="brand-pulse" d="M9.5 16.2h3.2l2.1-4.4 2.7 8.4 2.1-4h3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
           <span class="brand-name">DataGuard</span>
@@ -166,9 +235,34 @@
 
     <div class="shell-main">
       <header class="topbar">
-        <button type="button" id="menuBtn" class="icon-btn menu-btn" aria-label="Open navigation">☰</button>
+        <button type="button" id="menuBtn" class="icon-btn menu-btn" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
         <div class="topbar-title" id="topbarTitle">Overview</div>
         <div class="topbar-actions">
+  <div class="theme-picker" data-theme-picker>
+    <button type="button" class="theme-picker-btn" data-theme-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="topbarThemeMenu" aria-label="Color theme: Midnight" title="Change color theme">
+      <span class="theme-swatch" aria-hidden="true"></span>
+      <span class="theme-picker-label" data-theme-label>Midnight</span>
+      <svg class="theme-picker-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="theme-menu" id="topbarThemeMenu" role="menu" aria-label="Color theme" data-theme-menu hidden>
+      <div class="theme-menu-head" role="presentation"><strong>Appearance</strong><span>Saved on this device</span></div>
+      <button type="button" class="theme-option" role="menuitemradio" aria-checked="true" data-theme-set="midnight">
+        <span class="theme-preview theme-preview-midnight" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="theme-option-text"><strong>Midnight</strong><small>Deep navy, cyan glow</small></span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+      <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme-set="daylight">
+        <span class="theme-preview theme-preview-daylight" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="theme-option-text"><strong>Daylight</strong><small>Bright, high-contrast light</small></span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+      <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme-set="ember">
+        <span class="theme-preview theme-preview-ember" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="theme-option-text"><strong>Ember</strong><small>Warm obsidian, amber glow</small></span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+    </div>
+  </div>
           <span id="liveClock" class="live-clock" title="Local time — dashboard refreshes every second">--:--:--</span>
           <span id="topbarMeta" class="topbar-meta"></span>
         </div>
@@ -189,6 +283,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=55" defer></script>
+  <script src="/app.js?v=59" defer></script>
 </body>
 </html>

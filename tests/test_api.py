@@ -240,7 +240,7 @@ async def test_workspace_starts_empty_and_demo_route_is_gone(client):
 
 # ------------------------------------------------------------------ demo login
 async def test_demo_login_creates_isolated_empty_workspaces(client):
-    first = await client.post("/api/v1/auth/demo")
+    first = await client.post("/api/v1/auth/demo", json={"system_id": "device-a"})
     assert first.status_code == 201, first.text
     assert first.headers["x-demo-workspace"] == "true"
     assert first.headers["x-demo-ttl-hours"] == "24"
@@ -252,12 +252,18 @@ async def test_demo_login_creates_isolated_empty_workspaces(client):
     assert body["user"]["email"].startswith("demo-")
     assert body["user"]["email"].endswith("@demo.dataguard.local")
 
-    second = await client.post("/api/v1/auth/demo")
+    second = await client.post("/api/v1/auth/demo", json={"system_id": "device-b"})
     assert second.status_code == 201
     second_body = second.json()
     assert second_body["user"]["id"] != body["user"]["id"]
     assert second_body["user"]["email"] != body["user"]["email"]
     assert second_body["user"]["is_demo"] is True
+
+    # The same device (system_id) returns to the SAME saved workspace.
+    returning = await client.post("/api/v1/auth/demo", json={"system_id": "device-a"})
+    assert returning.status_code == 201
+    assert returning.json()["user"]["id"] == body["user"]["id"]
+    assert returning.json()["user"]["email"] == body["user"]["email"]
 
     token_a = body["access_token"]
     token_b = second_body["access_token"]
@@ -278,6 +284,12 @@ async def test_demo_login_creates_isolated_empty_workspaces(client):
     hidden = await client.get(f"/api/v1/datasets/{dataset['id']}", headers=auth(token_b))
     assert hidden.status_code == 404
 
+    # Re-login from device A (new token) still sees device A's saved data.
+    relogin = (await client.post("/api/v1/auth/demo", json={"system_id": "device-a"})).json()
+    assert relogin["user"]["id"] == body["user"]["id"]
+    mine = await client.get("/api/v1/datasets", headers=auth(relogin["access_token"]))
+    assert [d["id"] for d in mine.json()] == [dataset["id"]]
+
     # Normal accounts are not flagged as demo, and the demo domain is reserved.
     normal = await register(client)
     assert normal["user"]["is_demo"] is False
@@ -290,14 +302,19 @@ async def test_demo_login_creates_isolated_empty_workspaces(client):
 
 async def test_demo_login_is_rate_limited_per_client(client, monkeypatch):
     monkeypatch.setattr(app.state.settings, "demo_login_max_per_hour", 2)
-    first = await client.post("/api/v1/auth/demo")
-    second = await client.post("/api/v1/auth/demo")
+    # Each new device consumes creation quota; returning devices do not.
+    first = await client.post("/api/v1/auth/demo", json={"system_id": "rl-a"})
+    second = await client.post("/api/v1/auth/demo", json={"system_id": "rl-b"})
     assert first.status_code == 201
     assert second.status_code == 201
     assert first.headers["x-ratelimit-remaining"] == "1"
     assert second.headers["x-ratelimit-remaining"] == "0"
 
-    blocked = await client.post("/api/v1/auth/demo")
+    again = await client.post("/api/v1/auth/demo", json={"system_id": "rl-a"})
+    assert again.status_code == 201
+    assert again.json()["user"]["id"] == first.json()["user"]["id"]
+
+    blocked = await client.post("/api/v1/auth/demo", json={"system_id": "rl-c"})
     assert blocked.status_code == 429
     assert "demo" in blocked.json()["detail"].lower()
     assert int(blocked.headers["retry-after"]) >= 1

@@ -56,6 +56,26 @@ logger = logging.getLogger(__name__)
 STREAM_FAILURE_BACKOFF_SECONDS = 15
 STREAM_WINDOW_MAX_MINUTES = 15
 
+# In-process wake-up signal for the scheduler loop (set by the running loop,
+# nudged by dataset create/update handlers). Without it, a dataset enabled
+# while the loop is in its idle sleep (up to LIVE_PULL_TICK_SECONDS) would
+# not stream until that sleep expired — Start pull looked broken for ~30s.
+_wake_event: asyncio.Event | None = None
+_attempts_state: dict[str, datetime] | None = None
+
+
+def wake_live_scheduler(dataset_id: str | None = None) -> None:
+    """Wake the live-pull loop now and clear any failure backoff for a dataset.
+
+    Called from async route handlers (same event loop as the scheduler), so
+    setting the event here is safe. No-op when the loop is not running (e.g.
+    scheduler disabled in tests that call the API without the loop).
+    """
+    if dataset_id is not None and _attempts_state is not None:
+        _attempts_state.pop(dataset_id, None)
+    if _wake_event is not None:
+        _wake_event.set()
+
 
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -354,23 +374,41 @@ async def live_pull_loop(
     settings: Settings | None = None,
 ) -> None:
     """Sleep until the next tick, stream what is due; repeat."""
+    global _wake_event, _attempts_state
     settings = settings or get_settings()
     attempts_state: dict[str, datetime] = {}
-    while not stop_event.is_set():
-        try:
-            wait_seconds = await _sleep_seconds(session_factory, settings, attempts_state)
-        except Exception:  # pragma: no cover - keep the worker alive
-            wait_seconds = float(settings.live_pull_tick_seconds)
-        try:
-            await asyncio.wait_for(stop_event.wait(), timeout=wait_seconds)
-            break  # stop requested while waiting
-        except TimeoutError:
-            pass
-        if not settings.live_stream_scheduler_enabled:
-            continue
-        try:
-            await run_stream_cycle(
-                session_factory, settings=settings, attempts_state=attempts_state
-            )
-        except Exception:  # pragma: no cover - keep the worker alive
-            logger.exception("Live stream cycle failed; will retry")
+    wake_event = asyncio.Event()
+    _wake_event = wake_event
+    _attempts_state = attempts_state
+    try:
+        while not stop_event.is_set():
+            # Clear before the DB-backed sleep calculation: a toggle landing
+            # after the calculation sets the event, which the wait below
+            # then observes immediately instead of sleeping it away.
+            wake_event.clear()
+            try:
+                wait_seconds = await _sleep_seconds(session_factory, settings, attempts_state)
+            except Exception:  # pragma: no cover - keep the worker alive
+                wait_seconds = float(settings.live_pull_tick_seconds)
+            # Sleep in <=1s slices so shutdown stays responsive while the
+            # wake event (Start pull / settings change) cuts the wait short.
+            remaining = float(wait_seconds)
+            while remaining > 0 and not stop_event.is_set() and not wake_event.is_set():
+                step = min(remaining, 1.0)
+                await asyncio.sleep(step)
+                remaining -= step
+            if stop_event.is_set():
+                break  # stop requested while waiting
+            if not settings.live_stream_scheduler_enabled:
+                continue
+            try:
+                await run_stream_cycle(
+                    session_factory, settings=settings, attempts_state=attempts_state
+                )
+            except Exception:  # pragma: no cover - keep the worker alive
+                logger.exception("Live stream cycle failed; will retry")
+    finally:
+        if _wake_event is wake_event:
+            _wake_event = None
+        if _attempts_state is attempts_state:
+            _attempts_state = None

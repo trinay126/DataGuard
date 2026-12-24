@@ -67,6 +67,20 @@ class UserLogin(BaseModel):
         return value.strip().lower()
 
 
+class DemoLoginIn(BaseModel):
+    """Optional demo-login identity.
+
+    The web UI sends a persistent per-device ``system_id`` (random UUID kept
+    in localStorage) so a returning visitor lands back in the same demo
+    workspace with their datasets intact. Omit it (curl/API clients) and the
+    server falls back to the client IP as the demo identity.
+    """
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    system_id: str | None = Field(default=None, max_length=128)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
