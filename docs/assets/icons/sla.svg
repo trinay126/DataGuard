@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d2236"/>
+      <stop offset="1" stop-color="#07111e"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fda4af"/>
+      <stop offset="1" stop-color="#fb7185"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fda4af" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#fb7185" stop-opacity="0.18"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="17" fill="url(#bg)"/>
+  <rect x="1.25" y="1.25" width="61.5" height="61.5" rx="16.75" stroke="url(#ring)" stroke-width="1.5"/>
+  <g stroke="url(#g)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+    <path d="M32 51.5S13 40.2 13 26.2c0-5.9 4.3-10.2 9.7-10.2 3.9 0 7.3 2.2 9.3 5.4 2-3.2 5.4-5.4 9.3-5.4 5.4 0 9.7 4.3 9.7 10.2 0 14-19 25.3-19 25.3Z"/>
+    <path d="M18.5 31.5h7.2l3-6.5 5.3 13 3.2-6.5h8.3"/>
+  </g>
+</svg>
